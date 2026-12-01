@@ -1,22 +1,25 @@
-import torch
-import torch.optim as optim
-from agent.policy import PolicyNetwork
-from agent.drift_detector import DriftDetector
-from agent.meta_learner import MetaLearner
+from collections import deque
+from drift_detector import DriftDetector
 
 class TradingAgent:
-    def __init__(self):
-        self.policy = PolicyNetwork()
-        self.optimizer = optim.Adam(self.policy.parameters(), lr=0.01)
+    """Transparent moving-average baseline; not a trained reinforcement-learning agent."""
+    def __init__(self, window=5):
+        self.window = max(2, int(window))
+        self.prices = deque(maxlen=self.window)
         self.drift = DriftDetector()
-        self.meta = MetaLearner(self.optimizer)
 
     def act(self, state):
-        state = torch.FloatTensor(state)
-        return torch.argmax(self.policy(state)).item()
+        price = float(state[0])
+        self.prices.append(price)
+        if len(self.prices) < self.window:
+            return 2
+        average = sum(self.prices) / len(self.prices)
+        if price > average * 1.002 and float(state[1]) >= price:
+            return 0
+        if price < average * 0.998 and float(state[2]) > 0:
+            return 1
+        return 2
 
     def learn(self, reward):
-        if self.drift.update(reward):
-            self.meta.adapt()
-            return True
-        return False
+        """Update the drift monitor only; this does not train model weights."""
+        return bool(self.drift.update(float(reward)))
